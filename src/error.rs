@@ -3,8 +3,8 @@ use quick_impl::quick_impl_all;
 use std::fmt;
 
 /// Why an evaluation failed. `E` is the resolver's error type.
-#[derive(Debug, Clone, thiserror::Error)]
 #[quick_impl_all(pub const is)]
+#[derive(Debug, Clone, thiserror::Error)]
 pub enum EvalErrorKind<E> {
     /// The expression nests deeper than the evaluator's depth limit.
     #[error("recursion limit reached ({max_depth})")]
@@ -30,7 +30,8 @@ pub enum EvalErrorKind<E> {
 }
 
 /// An evaluation error, with the span of the expression that caused it.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("{kind}")]
 pub struct EvalError<E> {
     kind: EvalErrorKind<E>,
     span: Span,
@@ -63,13 +64,11 @@ impl<E> EvalError<E> {
     }
 }
 
-impl<E: fmt::Display> fmt::Display for EvalError<E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.kind.fmt(f)
+impl<E: fmt::Display> From<EvalError<E>> for syn::Error {
+    fn from(error: EvalError<E>) -> Self {
+        Self::new(error.span, error.kind)
     }
 }
-
-impl<E: fmt::Debug + fmt::Display> std::error::Error for EvalError<E> {}
 
 pub(crate) trait At<T, E> {
     fn at(self, span: Span) -> Result<T, EvalError<E>>;
