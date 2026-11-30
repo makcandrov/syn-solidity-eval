@@ -26,17 +26,31 @@ pub enum EvalErrorKind<E> {
     DivisionByZero,
 }
 
-/// Unknown identifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
-#[error("unknown identifier")]
-pub struct UnknownIdentifier;
-
 /// An evaluation error, with the span of the expression that caused it.
 #[derive(Debug, thiserror::Error)]
 #[error("{kind}")]
 pub struct EvalError<E> {
     kind: EvalErrorKind<E>,
     span: Span,
+}
+
+/// The result of an evaluation. `E` is the resolver's error type.
+pub type EvalResult<T, E> = Result<T, EvalError<E>>;
+
+/// Unknown identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[error("unknown identifier")]
+pub struct UnknownIdentifier;
+
+/// The error of an `Option<R>` resolver. `E` is the error type of `R`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+pub enum OptResolveError<E> {
+    /// The inner resolver failed.
+    #[error(transparent)]
+    Resolve(E),
+    /// The resolver is `None`.
+    #[error("no resolver")]
+    NoResolver,
 }
 
 impl<E> EvalError<E> {
