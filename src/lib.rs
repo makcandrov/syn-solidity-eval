@@ -9,7 +9,7 @@ mod value;
 
 pub use error::{EvalError, EvalErrorKind, EvalResult, OptResolveError, UnknownIdentifier};
 pub use eval::Evaluator;
-pub use resolver::Resolver;
+pub use resolver::{Resolved, Resolver, ResolverResult};
 
 use alloy_primitives::U256;
 use syn_solidity::Expr;

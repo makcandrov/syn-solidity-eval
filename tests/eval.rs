@@ -1,6 +1,9 @@
 use alloy_primitives::{U256, b256, keccak256};
 use syn_solidity::{Expr, SolPath};
-use syn_solidity_eval::{EvalErrorKind, Evaluator, UnknownIdentifier, eval, eval_with};
+use syn_solidity_eval::{
+    EvalErrorKind, Evaluator, Resolved, Resolver, ResolverResult, UnknownIdentifier, eval,
+    eval_with,
+};
 
 fn parse(src: &str) -> Expr {
     syn::parse_str(src).unwrap_or_else(|e| panic!("failed to parse `{src}`: {e}"))
@@ -23,15 +26,62 @@ fn parse_defs(defs: &[(&str, &str)]) -> Vec<(String, Expr)> {
         .collect()
 }
 
-fn consts<'a>(
-    defs: &'a [(String, Expr)],
-) -> impl FnMut(&SolPath) -> Result<&'a Expr, UnknownIdentifier> {
-    move |path| {
+#[derive(Clone, Copy)]
+struct Consts<'a>(&'a [(String, Expr)]);
+
+impl<'a> Resolver<'a> for Consts<'a> {
+    type Error = UnknownIdentifier;
+
+    fn resolve(&self, path: &SolPath) -> ResolverResult<'a, Self> {
         let path = path.to_string();
-        defs.iter()
+        self.0
+            .iter()
             .find(|(name, _)| *name == path)
-            .map(|(_, expr)| expr)
+            .map(|(_, expr)| Resolved {
+                expr,
+                resolver: *self,
+            })
             .ok_or(UnknownIdentifier)
+    }
+}
+
+struct Failing;
+
+impl<'e> Resolver<'e> for Failing {
+    type Error = &'static str;
+
+    fn resolve(&self, _: &SolPath) -> ResolverResult<'e, Self> {
+        Err("boom")
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Scoped<'a> {
+    defs: &'a [(String, Expr)],
+    scope: Option<&'a str>,
+}
+
+impl<'a> Scoped<'a> {
+    fn lookup(&self, name: &str) -> Option<&'a (String, Expr)> {
+        self.defs.iter().find(|(n, _)| n == name)
+    }
+}
+
+impl<'a> Resolver<'a> for Scoped<'a> {
+    type Error = UnknownIdentifier;
+
+    fn resolve(&self, path: &SolPath) -> ResolverResult<'a, Self> {
+        let path = path.to_string();
+        let (name, expr) = self
+            .scope
+            .and_then(|scope| self.lookup(&format!("{scope}.{path}")))
+            .or_else(|| self.lookup(&path))
+            .ok_or(UnknownIdentifier)?;
+        let scope = name.rsplit_once('.').map(|(scope, _)| scope);
+        Ok(Resolved {
+            expr,
+            resolver: Self { scope, ..*self },
+        })
     }
 }
 
@@ -52,7 +102,7 @@ fn basic_use_cases() {
     assert_eq!(ev("2**255 - 0xAA"), (u(1) << 255) - u(0xAA));
     assert_eq!(ev(r#"keccak256("erc721")"#), hash("erc721"));
     let defs = parse_defs(&[("SOME_CONST_VALUE", "41")]);
-    let value = eval_with(&parse("SOME_CONST_VALUE + 1"), consts(&defs));
+    let value = eval_with(&parse("SOME_CONST_VALUE + 1"), Consts(&defs));
     assert_eq!(value.unwrap(), u(42));
 }
 
@@ -241,7 +291,7 @@ fn resolution() {
         ("NAME", r#""Token""#),
         ("LOOP", "LOOP + 1"),
     ]);
-    let mut evaluator = Evaluator::new(consts(&defs));
+    let mut evaluator = Evaluator::new(Consts(&defs));
     let mut ev = |src: &str| evaluator.eval(&parse(src)).map_err(|e| e.into_kind());
 
     assert_eq!(ev("Lib.CONST * 2 + Lib.CONST").unwrap(), u(63));
@@ -258,10 +308,28 @@ fn resolution() {
         Err(EvalErrorKind::Resolver { path, error: UnknownIdentifier }) if path == "Lib.OTHER"
     ));
 
-    let failing = |_: &SolPath| Err::<&Expr, _>("boom");
-    let err = eval_with(&parse("1 + X"), failing).unwrap_err();
+    let err = eval_with(&parse("1 + X"), Failing).unwrap_err();
     assert!(matches!(err.kind(), EvalErrorKind::Resolver { path, error: "boom" } if path == "X"));
     assert_eq!(err.to_string(), "failed to resolve `X`: boom");
+}
+
+#[test]
+fn scoped_resolution() {
+    let defs = parse_defs(&[
+        ("X", "1"),
+        ("Lib.X", "2"),
+        ("Lib.Y", "X * 10"),
+        ("Lib.BAD", "X / 0"),
+    ]);
+    let mut evaluator = Evaluator::new(Scoped {
+        defs: &defs,
+        scope: None,
+    });
+    let mut ev = |src: &str| evaluator.eval(&parse(src)).map_err(|e| e.into_kind());
+
+    assert_eq!(ev("Lib.Y + X").unwrap(), u(21));
+    assert!(matches!(ev("Lib.BAD"), Err(EvalErrorKind::DivisionByZero)));
+    assert_eq!(ev("X").unwrap(), u(1));
 }
 
 #[test]

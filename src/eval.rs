@@ -1,5 +1,5 @@
 use crate::{
-    Resolver,
+    Resolved, Resolver,
     error::{At, EvalError, EvalErrorKind, type_err},
     lit, ops,
     value::{self, BytesKind, Ty, Value},
@@ -22,7 +22,7 @@ const RUNTIME_ROOTS: &[&str] = &["msg", "block", "tx", "abi", "this", "super", "
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[quick_impl]
 pub struct Evaluator<R = ()> {
-    #[quick_impl(pub get, pub get_mut, pub into)]
+    #[quick_impl(pub get, pub get_mut, pub into, replace)]
     resolver: R,
     depth: usize,
     #[quick_impl(pub with, pub get_clone = "{}")]
@@ -51,6 +51,13 @@ impl<'e, R: Resolver<'e>> Evaluator<R> {
     /// Evaluates `expr` to a 256-bit word, laid out as on the EVM stack.
     pub fn eval(&mut self, expr: &Expr) -> Result<U256, R::Error> {
         Ok(self.eval_scalar(expr)?.0)
+    }
+
+    fn eval_expr_with(&mut self, expr: &Expr, resolver: R) -> Result<Value, R::Error> {
+        let resolver = self.replace_resolver(resolver);
+        let result = self.eval_expr(expr);
+        self.replace_resolver(resolver);
+        result
     }
 
     fn eval_expr(&mut self, expr: &Expr) -> Result<Value, R::Error> {
@@ -122,8 +129,13 @@ impl<'e, R: Resolver<'e>> Evaluator<R> {
         if RUNTIME_ROOTS.iter().any(|root| path.first() == root) {
             return unsupported(format!("`{path}` is not a compile-time constant"), span);
         }
-        match self.resolver.resolve(&path) {
-            Ok(expr) => self.eval_expr(expr),
+        let resolved = if path.len() == 1 {
+            self.resolver.resolve_ident(path.first())
+        } else {
+            self.resolver.resolve(&path)
+        };
+        match resolved {
+            Ok(Resolved { expr, resolver }) => self.eval_expr_with(expr, resolver),
             Err(error) => Err(EvalError::new(
                 EvalErrorKind::Resolver {
                     path: path.to_string(),
