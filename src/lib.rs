@@ -10,7 +10,7 @@ pub use error::{EvalError, EvalErrorKind, UnknownIdentifier};
 pub use eval::Evaluator;
 
 use alloy_primitives::U256;
-use syn_solidity::{Expr, SolPath};
+use syn_solidity::{Expr, SolIdent, SolPath};
 
 /// Resolves identifiers (`FOO`, `Lib.FOO`) to the expressions they stand for.
 pub trait Resolver<'e> {
@@ -18,6 +18,14 @@ pub trait Resolver<'e> {
 
     /// Returns the expression bound to `path`, or why it cannot be resolved.
     fn resolve(&mut self, path: &SolPath) -> Result<&'e Expr, Self::Error>;
+
+    /// Returns the expression bound to the single identifier `ident`, or why it cannot be resolved.
+    ///
+    /// Defaults to [`resolve`](Self::resolve) with a one-segment path.
+    fn resolve_ident(&mut self, ident: &SolIdent) -> Result<&'e Expr, Self::Error> {
+        let path = SolPath::from_iter(std::iter::once(ident.clone()));
+        self.resolve(&path)
+    }
 }
 
 impl<'e> Resolver<'e> for () {
