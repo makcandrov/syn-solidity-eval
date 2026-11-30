@@ -4,9 +4,10 @@ use crate::{
     lit, ops,
     value::{self, BytesKind, Ty, Value},
 };
-use alloy_primitives::{U256, keccak256};
 use proc_macro2::Span;
 use quick_impl::quick_impl;
+use ruint::aliases::U256;
+use sha3::{Digest, Keccak256};
 use std::{iter, num::NonZeroU16};
 use syn::{Token, punctuated::Punctuated};
 use syn_solidity::{
@@ -182,7 +183,7 @@ impl<'e, R: Resolver<'e>> Evaluator<R> {
             Expr::Ident(name) if name == "keccak256" => {
                 let [data] = self.eval_args("keccak256", args, span)?;
                 let hash = keccak256(data.into_bytes("keccak256").at(span)?);
-                Ok(Value::Word(hash.into(), Ty::FixedBytes(32)))
+                Ok(Value::Word(U256::from_be_bytes(hash), Ty::FixedBytes(32)))
             }
             Expr::Ident(name) if name == "addmod" || name == "mulmod" => {
                 let args: [Value; 3] = self.eval_args(&name.as_string(), args, span)?;
@@ -279,7 +280,6 @@ impl<'e, R: Resolver<'e>> Evaluator<R> {
                             .into_bytes("abi.encodeWithSignature")
                             .at(span)?,
                     )
-                    .0
                 };
                 [&selector[..4], &value::abi_encode(rest)].concat()
             }
@@ -376,4 +376,8 @@ fn unsupported<T, E>(what: impl Into<String>, span: Span) -> Result<T, E> {
         EvalErrorKind::Unsupported(what.into()),
         span,
     ))
+}
+
+fn keccak256(data: impl AsRef<[u8]>) -> [u8; 32] {
+    Keccak256::digest(data).into()
 }

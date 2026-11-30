@@ -1,5 +1,5 @@
 use crate::error::{EvalErrorKind, type_err};
-use alloy_primitives::U256;
+use ruint::aliases::U256;
 use std::{fmt, num::NonZeroU16};
 use syn_solidity::Type;
 

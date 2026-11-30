@@ -1,5 +1,5 @@
 use crate::error::EvalErrorKind;
-use alloy_primitives::{U256, hex};
+use ruint::aliases::U256;
 use syn_solidity::{LitHexStr, LitNumber};
 
 pub(crate) fn number<E>(lit: &LitNumber, denom: u64) -> Result<U256, EvalErrorKind<E>> {
@@ -47,7 +47,7 @@ pub(crate) fn hex_str<E>(lit: &LitHexStr) -> Result<Vec<u8>, EvalErrorKind<E>> {
     for part in &lit.values {
         let value = part.value();
         let digits: String = value.chars().filter(|&c| c != '_').collect();
-        let bytes = hex::decode(digits)
+        let bytes = const_hex::decode(digits)
             .map_err(|_| EvalErrorKind::InvalidLiteral(format!("invalid hex string `{value}`")))?;
         out.extend(bytes);
     }

@@ -11,7 +11,7 @@ pub use error::{EvalError, EvalErrorKind, EvalResult, OptResolveError, UnknownId
 pub use eval::Evaluator;
 pub use resolver::{Resolved, Resolver, ResolverResult};
 
-use alloy_primitives::U256;
+use ruint::aliases::U256;
 use syn_solidity::Expr;
 
 /// Evaluates a constant expression to a 256-bit word, laid out as on the EVM stack.

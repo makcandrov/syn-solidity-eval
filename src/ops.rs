@@ -2,7 +2,7 @@ use crate::{
     error::{EvalErrorKind, type_err},
     value::{Ty, Value},
 };
-use alloy_primitives::U256;
+use ruint::aliases::U256;
 use syn_solidity::{BinOp, UnOp};
 
 const SIGN_BIT: U256 = U256::from_limbs([0, 0, 0, 1 << 63]);

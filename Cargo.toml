@@ -9,12 +9,17 @@ description = "Evaluate `syn-solidity` expressions."
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-alloy-primitives = { version = "1", default-features = false }
+const-hex = "1"
 proc-macro2 = "1"
+quick-impl = "0.2"
+ruint = { version = "1", default-features = false }
+sha3 = { version = "0.12", default-features = false }
 syn = "3"
 syn-solidity = { version = "1", default-features = false }
 thiserror = "2"
-quick-impl = '0.2'
+
+[dev-dependencies]
+alloy-primitives = { version = "1", default-features = false }
 
 [patch.crates-io]
 syn-solidity = { git = "https://github.com/makcandrov/alloy-core", branch = "operators-order"}
