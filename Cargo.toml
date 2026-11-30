@@ -9,10 +9,10 @@ description = "Evaluate `syn-solidity` expressions."
 license = "MIT OR Apache-2.0"
 
 [dependencies]
-alloy-primitives = "1"
+alloy-primitives = { version = "1", default-features = false }
 proc-macro2 = "1"
 syn = "3"
-syn-solidity = "1"
+syn-solidity = { version = "1", default-features = false }
 thiserror = "2"
 quick-impl = '0.2'
 

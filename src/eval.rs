@@ -29,13 +29,13 @@ pub struct Evaluator<R = ()> {
     max_depth: usize,
 }
 
-impl<R: Resolver + Default> Default for Evaluator<R> {
+impl<'e, R: Resolver<'e> + Default> Default for Evaluator<R> {
     fn default() -> Self {
         Self::new(R::default())
     }
 }
 
-impl<R: Resolver> Evaluator<R> {
+impl<'e, R: Resolver<'e>> Evaluator<R> {
     /// Default nesting limit, counting the expressions returned by the resolver.
     pub const DEFAULT_MAX_DEPTH: usize = 256;
 
@@ -123,11 +123,7 @@ impl<R: Resolver> Evaluator<R> {
             return unsupported(format!("`{path}` is not a compile-time constant"), span);
         }
         match self.resolver.resolve(&path) {
-            Ok(Some(expr)) => self.eval_expr(&expr),
-            Ok(None) => Err(EvalError::new(
-                EvalErrorKind::Unresolved(path.to_string()),
-                span,
-            )),
+            Ok(expr) => self.eval_expr(expr),
             Err(error) => Err(EvalError::new(
                 EvalErrorKind::Resolver {
                     path: path.to_string(),

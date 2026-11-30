@@ -1,6 +1,6 @@
 use alloy_primitives::{U256, b256, keccak256};
 use syn_solidity::{Expr, SolPath};
-use syn_solidity_eval::{EvalErrorKind, Evaluator, eval, eval_with};
+use syn_solidity_eval::{EvalErrorKind, Evaluator, UnknownIdentifier, eval, eval_with};
 
 fn parse(src: &str) -> Expr {
     syn::parse_str(src).unwrap_or_else(|e| panic!("failed to parse `{src}`: {e}"))
@@ -10,20 +10,28 @@ fn ev(src: &str) -> U256 {
     eval(&parse(src)).unwrap_or_else(|e| panic!("`{src}`: {e}"))
 }
 
-fn ev_err(src: &str) -> EvalErrorKind<!> {
+fn ev_err(src: &str) -> EvalErrorKind<UnknownIdentifier> {
     match eval(&parse(src)) {
         Ok(value) => panic!("`{src}` unexpectedly evaluated to {value:#x}"),
         Err(e) => e.into_kind(),
     }
 }
 
-fn consts<'a>(defs: &'a [(&str, &str)]) -> impl FnMut(&SolPath) -> Result<Option<Expr>, !> + 'a {
+fn parse_defs(defs: &[(&str, &str)]) -> Vec<(String, Expr)> {
+    defs.iter()
+        .map(|(name, src)| (name.to_string(), parse(src)))
+        .collect()
+}
+
+fn consts<'a>(
+    defs: &'a [(String, Expr)],
+) -> impl FnMut(&SolPath) -> Result<&'a Expr, UnknownIdentifier> {
     move |path| {
         let path = path.to_string();
-        Ok(defs
-            .iter()
+        defs.iter()
             .find(|(name, _)| *name == path)
-            .map(|(_, src)| parse(src)))
+            .map(|(_, expr)| expr)
+            .ok_or(UnknownIdentifier)
     }
 }
 
@@ -43,10 +51,8 @@ fn neg(n: u64) -> U256 {
 fn basic_use_cases() {
     assert_eq!(ev("2**255 - 0xAA"), (u(1) << 255) - u(0xAA));
     assert_eq!(ev(r#"keccak256("erc721")"#), hash("erc721"));
-    let value = eval_with(
-        &parse("SOME_CONST_VALUE + 1"),
-        consts(&[("SOME_CONST_VALUE", "41")]),
-    );
+    let defs = parse_defs(&[("SOME_CONST_VALUE", "41")]);
+    let value = eval_with(&parse("SOME_CONST_VALUE + 1"), consts(&defs));
     assert_eq!(value.unwrap(), u(42));
 }
 
@@ -227,14 +233,14 @@ fn abi_encoding() {
 
 #[test]
 fn resolution() {
-    let defs = [
+    let defs = parse_defs(&[
         ("Lib.CONST", "21"),
         ("A", "B * 2"),
         ("B", "Lib.CONST + 1"),
         ("ROLE", r#"keccak256("MINTER_ROLE")"#),
         ("NAME", r#""Token""#),
         ("LOOP", "LOOP + 1"),
-    ];
+    ]);
     let mut evaluator = Evaluator::new(consts(&defs));
     let mut ev = |src: &str| evaluator.eval(&parse(src)).map_err(|e| e.into_kind());
 
@@ -247,9 +253,12 @@ fn resolution() {
         ev("LOOP"),
         Err(EvalErrorKind::RecursionLimit { .. })
     ));
-    assert!(matches!(ev("Lib.OTHER"), Err(EvalErrorKind::Unresolved(p)) if p == "Lib.OTHER"));
+    assert!(matches!(
+        ev("Lib.OTHER"),
+        Err(EvalErrorKind::Resolver { path, error: UnknownIdentifier }) if path == "Lib.OTHER"
+    ));
 
-    let failing = |_: &SolPath| Err::<Option<Expr>, _>("boom");
+    let failing = |_: &SolPath| Err::<&Expr, _>("boom");
     let err = eval_with(&parse("1 + X"), failing).unwrap_err();
     assert!(matches!(err.kind(), EvalErrorKind::Resolver { path, error: "boom" } if path == "X"));
     assert_eq!(err.to_string(), "failed to resolve `X`: boom");
@@ -257,7 +266,9 @@ fn resolution() {
 
 #[test]
 fn errors() {
-    assert!(matches!(ev_err("X + 1"), EvalErrorKind::Unresolved(p) if p == "X"));
+    let err = eval(&parse("X + 1")).unwrap_err();
+    assert!(matches!(err.kind(), EvalErrorKind::Resolver { path, .. } if path == "X"));
+    assert_eq!(err.to_string(), "failed to resolve `X`: unknown identifier");
     assert!(matches!(ev_err("1 / 0"), EvalErrorKind::DivisionByZero));
     assert!(matches!(
         ev_err("1 % (2 - 2)"),

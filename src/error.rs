@@ -9,9 +9,6 @@ pub enum EvalErrorKind<E> {
     /// The expression nests deeper than the evaluator's depth limit.
     #[error("recursion limit reached ({max_depth})")]
     RecursionLimit { max_depth: usize },
-    /// The resolver does not know this path.
-    #[error("cannot resolve `{0}`")]
-    Unresolved(String),
     /// The resolver failed on this path.
     #[error("failed to resolve `{path}`: {error}")]
     Resolver { path: String, error: E },
@@ -28,6 +25,11 @@ pub enum EvalErrorKind<E> {
     #[error("division by zero")]
     DivisionByZero,
 }
+
+/// Unknown identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+#[error("unknown identifier")]
+pub struct UnknownIdentifier;
 
 /// An evaluation error, with the span of the expression that caused it.
 #[derive(Debug, thiserror::Error)]
